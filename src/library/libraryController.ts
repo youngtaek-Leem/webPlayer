@@ -5,7 +5,7 @@ import { useUiStore } from '../stores/uiStore';
 import { getFolderCache, saveFolderCache, clearFolderCache } from './cache';
 import { scanFolder } from './scanner';
 import { FILES_FOLDER_KEY, folderKeyFor, folderNameFor, isSupportedMedia, relativePathOf } from './media';
-import { cachedToItem, toCachedMedia } from './artwork';
+import { cachedToItem, revokeArtworkUrls, toCachedMedia } from './artwork';
 import { replaceRegistry, getRegisteredFile, clearRegistry } from '../platform/fileRegistry';
 import { pickFolderFiles, pickIndividualFiles } from '../platform/folderPicker';
 import { playbackEngine } from '../playback/engine';
@@ -40,27 +40,35 @@ function currentDisplayQueue(items: MediaItem[], includeId?: string): MediaItem[
 /**
  * R28 + R15 startup: show the cached list of the last folder immediately and
  * remember to resume the last played item once the user re-picks the folder.
+ * `hydrating` stays true while the cache record is being read so the library
+ * shows a loading state instead of the "no playable files" message.
  */
 export async function initializeLibrary(): Promise<void> {
   if (libraryInitialized) return;
   libraryInitialized = true;
-  const store = useLibraryStore.getState();
-  const folderKey = store.folderKey;
-  if (!folderKey) return;
-  const record = await getFolderCache(folderKey);
-  const latest = useLibraryStore.getState();
-  if (latest.folderKey !== folderKey) return; // another pick happened meanwhile
-  if (!record || record.items.length === 0) {
-    useLibraryStore.setState({ folderKey: null, folderName: null, items: [] });
-    return;
-  }
-  const excluded = new Set(latest.excludedIds);
-  const items = record.items.filter((item) => !excluded.has(item.id)).map(cachedToItem);
-  latest.setCachedPreview(items, record.folderKey, record.folderName);
-  latest.setCustomOrder(mergeCustomOrder(latest.customOrder, items));
-  const last = usePositionsStore.getState().lastPlayedId;
-  if (last && items.some((item) => item.id === last)) {
-    pendingAction = { kind: 'resumeLast', id: last };
+  try {
+    const store = useLibraryStore.getState();
+    const folderKey = store.folderKey;
+    if (!folderKey) return;
+    const record = await getFolderCache(folderKey);
+    const latest = useLibraryStore.getState();
+    // A pick/scan that started or finished while the cache was loading wins over the preview.
+    if (latest.folderKey !== folderKey || latest.filesAvailable || latest.scanning) return;
+    if (!record || record.items.length === 0) {
+      useLibraryStore.setState({ folderKey: null, folderName: null, items: [] });
+      return;
+    }
+    const excluded = new Set(latest.excludedIds);
+    const items = record.items.filter((item) => !excluded.has(item.id)).map(cachedToItem);
+    revokeArtworkUrls(latest.items, items);
+    latest.setCachedPreview(items, record.folderKey, record.folderName);
+    latest.setCustomOrder(mergeCustomOrder(latest.customOrder, items));
+    const last = usePositionsStore.getState().lastPlayedId;
+    if (last && items.some((item) => item.id === last)) {
+      pendingAction = { kind: 'resumeLast', id: last };
+    }
+  } finally {
+    useLibraryStore.setState({ hydrating: false });
   }
 }
 
@@ -90,7 +98,11 @@ export async function openIndividualFilesPicker(): Promise<void> {
 
 async function processPickedFiles(files: File[], options: { forced: boolean }): Promise<void> {
   const store = useLibraryStore.getState();
-  if (store.scanning) return;
+  if (store.scanning) {
+    // Feedback instead of silently dropping the pick the user just made.
+    store.setNotice('이미 목록을 스캔하고 있습니다. 잠시 후 다시 시도해 주세요.');
+    return;
+  }
 
   const supported = files.filter((file) => isSupportedMedia(file.name));
   if (supported.length === 0) {
@@ -163,8 +175,12 @@ async function processPickedFiles(files: File[], options: { forced: boolean }): 
   const items = outcome.items.filter((item) => !excluded.has(item.id));
 
   const current = useLibraryStore.getState();
+  const oldStoreItems = current.items;
   current.applyScanResult(items, folderKey, folderName);
   current.recordRecentFolder(folderKey, folderName);
+  // Old artwork object URLs are released once the new list owns the store
+  // (reused items keep their URLs; removed/excluded ones are revoked).
+  revokeArtworkUrls(oldStoreItems, items);
 
   void saveFolderCache({
     folderKey,
@@ -209,7 +225,10 @@ export async function playItemFromLibrary(item: MediaItem): Promise<void> {
 /** R28 "다시 스캔": clears cache + list and rescans everything without comparison. */
 export async function rescanCurrent(): Promise<void> {
   const state = useLibraryStore.getState();
-  if (state.scanning) return;
+  if (state.scanning) {
+    state.setNotice('이미 목록을 스캔하고 있습니다. 잠시 후 다시 시도해 주세요.');
+    return;
+  }
   if (state.filesAvailable && folderFiles.length > 0) {
     await processPickedFiles(folderFiles, { forced: true });
     return;
@@ -230,6 +249,8 @@ export async function excludeItem(id: string): Promise<void> {
   usePositionsStore.getState().removeItem(id);
   if (pendingAction?.id === id) pendingAction = null;
   const next = useLibraryStore.getState();
+  // Stop playback first so the store no longer shows the excluded item, then
+  // release its artwork object URL.
   playbackEngine.syncLibrary(new Set(next.items.map((entry) => entry.id)));
   if (next.folderKey) {
     void saveFolderCache({
@@ -239,6 +260,7 @@ export async function excludeItem(id: string): Promise<void> {
       items: next.items.map(toCachedMedia),
     });
   }
+  revokeArtworkUrls([item], next.items);
 }
 
 /** Restores previously excluded items (brings them back on the next scan). */
@@ -265,6 +287,7 @@ export function clearFolderAccess(): void {
   clearRegistry();
   useUiStore.getState().setFolderHint(null);
   playbackEngine.stop();
+  const oldItems = useLibraryStore.getState().items;
   useLibraryStore.setState({
     folderKey: null,
     folderName: null,
@@ -277,6 +300,7 @@ export function clearFolderAccess(): void {
     draftOrder: null,
     notice: '폴더 연결을 초기화했습니다. 최근 폴더에서 다시 선택할 수 있습니다.',
   });
+  revokeArtworkUrls(oldItems, []);
 }
 
 /** Exposed for tests / debugging: forget in-memory session state. */

@@ -54,8 +54,15 @@ export function applyCustomOrder<T extends Sortable>(items: T[], order: string[]
  */
 export function mergeCustomOrder(order: string[], items: Sortable[]): string[] {
   const ids = new Set(items.map((item) => item.id));
-  const kept = order.filter((id) => ids.has(id));
-  const keptSet = new Set(kept);
+  const keptSet = new Set<string>();
+  const kept: string[] = [];
+  for (const id of order) {
+    // Duplicate entries (possible only through corrupted storage) are dropped
+    // so the persisted order stays idempotent.
+    if (!ids.has(id) || keptSet.has(id)) continue;
+    keptSet.add(id);
+    kept.push(id);
+  }
   const added = sortByName(items)
     .filter((item) => !keptSet.has(item.id))
     .map((item) => item.id);

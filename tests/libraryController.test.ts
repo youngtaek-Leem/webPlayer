@@ -74,6 +74,7 @@ function resetRuntimeState() {
     ...makeInitialLibraryData(),
     items: [],
     filesAvailable: false,
+    hydrating: false,
     scanning: false,
     scanProgress: null,
     scanError: null,
@@ -258,11 +259,13 @@ describe('cached preview & pending resume (R15/R28)', () => {
 
   it('shows the cached list immediately without scanning and resumes the last played item after re-pick', async () => {
     await seedCachedFolder();
+    useLibraryStore.setState({ hydrating: true });
     await initializeLibrary();
     let state = await libraryState();
     expect(state.items.map((item) => item.id)).toEqual(['Music/a.mp3', 'Music/b.mp3', 'Music/c.mp3']);
     expect(state.filesAvailable).toBe(false);
     expect(state.folderKey).toBe('Music');
+    expect(state.hydrating).toBe(false);
     expect(scanFolderMock).not.toHaveBeenCalled();
 
     await pickAndScan([musicA(), musicB(), musicC()]);
@@ -287,12 +290,13 @@ describe('cached preview & pending resume (R15/R28)', () => {
   });
 
   it('only initializes once per app session and clears the folder when no cache exists', async () => {
-    useLibraryStore.setState({ folderKey: 'Missing', folderName: 'Missing' });
+    useLibraryStore.setState({ folderKey: 'Missing', folderName: 'Missing', hydrating: true });
     await initializeLibrary();
     let state = await libraryState();
     expect(state.folderKey).toBeNull();
     expect(state.folderName).toBeNull();
     expect(state.items).toEqual([]);
+    expect(state.hydrating).toBe(false);
 
     // A second call does nothing even if the persisted folder changes.
     useLibraryStore.setState({ folderKey: 'Music', folderName: 'Music', items: [] });
@@ -569,6 +573,12 @@ describe('clearFolderAccess (R2 "폴더 접근 초기화")', () => {
     pickFilesMock.mockResolvedValueOnce([makeMediaFile('loose.mp3', new Uint8Array([1]))]);
     await openIndividualFilesPicker();
     expect(scanFolderMock).toHaveBeenCalledTimes(1);
+    // The dropped pick is explained instead of failing silently.
+    expect((await libraryState()).notice).toBe('이미 목록을 스캔하고 있습니다. 잠시 후 다시 시도해 주세요.');
+
+    await rescanCurrent();
+    expect(scanFolderMock).toHaveBeenCalledTimes(1);
+    expect((await libraryState()).notice).toBe('이미 목록을 스캔하고 있습니다. 잠시 후 다시 시도해 주세요.');
 
     const descriptor = describeFiles([musicA()], new Set())[0];
     resolveScan!({ items: [baseItemFromDescriptor(descriptor)], reusedCount: 0, extractedCount: 1 });

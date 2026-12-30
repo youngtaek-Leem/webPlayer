@@ -196,7 +196,7 @@ describe('VideoFullscreen — hold for 2× (R26W)', () => {
     expect(controlsVisible()).toBe(false);
   });
 
-  it('does nothing when held while paused; releasing acts as a tap showing controls', () => {
+  it('does nothing when held while paused, including on release; a short tap still shows controls', () => {
     usePlaybackStore.getState().patch({ isPlaying: false });
     const { gesture } = mount();
     advance(3000);
@@ -207,8 +207,16 @@ describe('VideoFullscreen — hold for 2× (R26W)', () => {
     expect(mocks.engine.beginTemporaryDoubleSpeed).not.toHaveBeenCalled();
     expect(screen.queryByText('2배속')).toBeNull();
 
+    // Releasing a long hold is not a tap: controls stay hidden (R26W no-op).
     fireEvent.pointerUp(gesture, { pointerId: 4, button: 0 });
     expect(mocks.engine.endTemporaryDoubleSpeed).not.toHaveBeenCalled();
+    expect(controlsVisible()).toBe(false);
+
+    // A short tap while paused is still a tap.
+    fireEvent.pointerDown(gesture, { pointerId: 4, button: 0 });
+    advance(100);
+    fireEvent.pointerUp(gesture, { pointerId: 4, button: 0 });
+    expect(mocks.engine.beginTemporaryDoubleSpeed).not.toHaveBeenCalled();
     expect(controlsVisible()).toBe(true);
     advance(3000);
     expect(controlsVisible()).toBe(false);

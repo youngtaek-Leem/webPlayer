@@ -167,6 +167,10 @@ describe('sorting (R19)', () => {
     expect(mergeCustomOrder([], items)).toEqual([alpha.id, beta.id, gamma.id]);
   });
 
+  it('mergeCustomOrder drops duplicate ids so the persisted order stays idempotent', () => {
+    expect(mergeCustomOrder([beta.id, beta.id, gamma.id, beta.id], items)).toEqual([beta.id, gamma.id, alpha.id]);
+  });
+
   it('moveInOrder moves an item to a clamped index without mutating the original', () => {
     const order = ['a', 'b', 'c', 'd'];
     expect(moveInOrder(order, 'a', 2)).toEqual(['b', 'c', 'a', 'd']);

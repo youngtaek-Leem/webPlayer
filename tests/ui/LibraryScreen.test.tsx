@@ -58,6 +58,7 @@ function setupLibrary(overrides: Partial<LibraryState> = {}) {
     ...makeInitialLibraryData(),
     items: [],
     filesAvailable: false,
+    hydrating: false,
     scanning: false,
     scanProgress: null,
     scanError: null,
@@ -285,6 +286,20 @@ describe('LibraryScreen — row menu, exclude & banners (R10W/R15W)', () => {
     const action = screen.getByRole('button', { name: '폴더 다시 선택' });
     fireEvent.click(action);
     expect(mocks.openFolderPicker).toHaveBeenLastCalledWith('auto');
+  });
+
+  it('shows a loading state instead of the empty-folder message while the startup cache is hydrating', () => {
+    setupLibrary({ folderKey: 'Music', folderName: 'Music', items: [], filesAvailable: false, hydrating: true });
+    const { rerender } = render(<LibraryScreen />);
+
+    expect(screen.getByText('목록을 불러오는 중…')).toBeTruthy();
+    expect(screen.queryByText('폴더에 재생 가능한 파일이 없습니다')).toBeNull();
+
+    // Cache resolved empty: now the empty-folder message is accurate.
+    setupLibrary({ folderKey: 'Music', folderName: 'Music', items: [], filesAvailable: false, hydrating: false });
+    rerender(<LibraryScreen />);
+    expect(screen.queryByText('목록을 불러오는 중…')).toBeNull();
+    expect(screen.getByText('폴더에 재생 가능한 파일이 없습니다')).toBeTruthy();
   });
 
   it('shows scan errors, notices and scanning progress, and lets the user dismiss errors', () => {

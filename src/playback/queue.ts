@@ -97,9 +97,21 @@ export function clampTime(seconds: number, duration: number): number {
   return Math.min(max, Math.max(0, seconds));
 }
 
+/**
+ * Relative jumps (±30/±10 s) stop just short of the end: seeking to the exact
+ * duration makes WebKit fire `ended` immediately, which reads as the track
+ * being skipped with no feedback. Direct seeks (slider/keyboard, R5W) are not
+ * affected and may still land on the end.
+ */
+export const SEEK_END_EPSILON_SECONDS = 0.05;
+
 export function seekTarget(current: number, delta: number, duration: number): number {
   const base = Number.isFinite(current) ? current : 0;
-  return clampTime(base + delta, duration);
+  const max =
+    Number.isFinite(duration) && duration > 0
+      ? Math.max(0, duration - SEEK_END_EPSILON_SECONDS)
+      : Number.MAX_SAFE_INTEGER;
+  return Math.min(max, Math.max(0, base + delta));
 }
 
 /** R25/R26: effective playback rate with temporary double speed. */

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { artworkToUrl, cachedToItem, toCachedMedia } from '../src/library/artwork';
-import type { CachedMedia } from '../src/types';
+import { artworkToUrl, cachedToItem, revokeArtworkUrls, toCachedMedia } from '../src/library/artwork';
+import type { CachedMedia, MediaItem } from '../src/types';
 
 const cached: CachedMedia = {
   id: 'Music/a.mp3',
@@ -58,5 +58,47 @@ describe('artwork URL conversion (R16)', () => {
     expect('artworkUrl' in output).toBe(false);
     expect(output).toEqual(cached);
     if (item.artworkUrl) URL.revokeObjectURL(item.artworkUrl);
+  });
+});
+
+describe('revokeArtworkUrls (folder switch / exclusion cleanup)', () => {
+  const withUrl = (id: string, artworkUrl: string | undefined): MediaItem => ({
+    ...cached,
+    id,
+    artworkUrl,
+  });
+
+  it('revokes URLs of items missing from the next list and keeps reused ones', () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const a1 = withUrl('Music/a.mp3', 'blob:a');
+    const b1 = withUrl('Music/b.mp3', 'blob:b');
+    // Same id AND same URL: the fingerprint-cache path reuses the old object.
+    const a2 = withUrl('Music/a.mp3', 'blob:a');
+
+    revokeArtworkUrls([a1, b1], [a2]);
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith('blob:b');
+
+    revokeArtworkUrls([a1], []);
+    expect(revoke).toHaveBeenCalledWith('blob:a');
+  });
+
+  it('ignores items without URLs and tolerates revocation errors', () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {
+      throw new Error('already revoked');
+    });
+    expect(() => revokeArtworkUrls([withUrl('x', undefined)], [])).not.toThrow();
+    expect(() => revokeArtworkUrls([withUrl('x', 'blob:x')], [])).not.toThrow();
+    expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when object URLs are unavailable', () => {
+    const original = URL.revokeObjectURL;
+    Object.defineProperty(URL, 'revokeObjectURL', { value: undefined, configurable: true, writable: true });
+    try {
+      expect(() => revokeArtworkUrls([withUrl('x', 'blob:x')], [])).not.toThrow();
+    } finally {
+      Object.defineProperty(URL, 'revokeObjectURL', { value: original, configurable: true, writable: true });
+    }
   });
 });

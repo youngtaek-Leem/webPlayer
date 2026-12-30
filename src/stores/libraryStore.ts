@@ -29,8 +29,14 @@ interface LibraryPersisted {
 
 interface LibraryRuntime {
   items: MediaItem[];
-  /** True while the File objects of the current folder are available in this session. */
+  /** True while the file objects of the current folder are available in this session. */
   filesAvailable: boolean;
+  /**
+   * True from store creation until the startup cache preview settles (R28W).
+   * While set, the library shows a loading state instead of the misleading
+   * "폴더에 재생 가능한 파일이 없습니다" empty message.
+   */
+  hydrating: boolean;
   scanning: boolean;
   scanProgress: ScanProgress | null;
   scanError: string | null;
@@ -136,6 +142,7 @@ export function addRecentFolder(recent: RecentFolder[], key: string, name: strin
 const initialRuntime: LibraryRuntime = {
   items: [],
   filesAvailable: false,
+  hydrating: true,
   scanning: false,
   scanProgress: null,
   scanError: null,
@@ -179,6 +186,7 @@ export const useLibraryStore = create<LibraryState>()(
           folderKey,
           folderName,
           filesAvailable: true,
+          hydrating: false,
           scanning: false,
           scanProgress: null,
           scanError: null,

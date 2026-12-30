@@ -47,9 +47,15 @@ export function VideoFullscreen() {
   const bump = useCallback(() => setTick((value) => value + 1), []);
 
   const videoHostRef = useRef<HTMLDivElement | null>(null);
-  const gestureRef = useRef<{ active: boolean; holding: boolean; holdTimer: number | null }>({
+  const gestureRef = useRef<{
+    active: boolean;
+    holding: boolean;
+    longPress: boolean;
+    holdTimer: number | null;
+  }>({
     active: false,
     holding: false,
+    longPress: false,
     holdTimer: null,
   });
 
@@ -71,6 +77,8 @@ export function VideoFullscreen() {
       gesture.holdTimer = null;
       gesture.active = false;
       gesture.holding = false;
+      gesture.longPress = false;
+      gesture.holdTimer = null;
       playbackEngine.endTemporaryDoubleSpeed();
       void playbackEngine.endVideoScrubbing();
     };
@@ -99,6 +107,7 @@ export function VideoFullscreen() {
     const gesture = gestureRef.current;
     gesture.active = true;
     gesture.holding = false;
+    gesture.longPress = false;
     if (gesture.holdTimer != null) window.clearTimeout(gesture.holdTimer);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -108,6 +117,9 @@ export function VideoFullscreen() {
     gesture.holdTimer = window.setTimeout(() => {
       gesture.holdTimer = null;
       if (!gesture.active) return;
+      // A hold is never a tap, even when the 2× boost is suppressed (R26W:
+      // holding while paused or scrubbing is a no-op, including on release).
+      gesture.longPress = true;
       const state = usePlaybackStore.getState();
       if (!state.isPlaying || state.scrubbing || state.tempDoubleSpeed) return;
       gesture.holding = true;
@@ -130,10 +142,14 @@ export function VideoFullscreen() {
     }
     if (gesture.holding) {
       gesture.holding = false;
+      gesture.longPress = false;
       playbackEngine.endTemporaryDoubleSpeed();
       bump();
-    } else if (!cancelled) {
+    } else if (!cancelled && !gesture.longPress) {
+      gesture.longPress = false;
       showControlsAndReset();
+    } else {
+      gesture.longPress = false;
     }
   };
 

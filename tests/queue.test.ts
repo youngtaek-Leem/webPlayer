@@ -10,6 +10,7 @@ import {
   nextRepeatMode,
   PLAYBACK_RATES,
   prevIndex,
+  SEEK_END_EPSILON_SECONDS,
   seekTarget,
   shouldResumeFromSaved,
   shuffleOrder,
@@ -144,11 +145,16 @@ describe('seek helpers (R5)', () => {
     expect(clampTime(5, 0)).toBe(5);
   });
 
-  it('seekBy moves ±30/+10 seconds within bounds', () => {
+  it('seekBy moves ±30/+10 seconds within bounds, stopping just short of the end', () => {
     expect(seekTarget(40, -30, 100)).toBe(10);
     expect(seekTarget(10, -30, 100)).toBe(0);
-    expect(seekTarget(95, 10, 100)).toBe(100);
+    // WebKit fires `ended` when a seek lands exactly on the duration; relative
+    // jumps therefore cap at duration − 0.05 s instead of skipping the track.
+    expect(seekTarget(95, 10, 100)).toBe(100 - SEEK_END_EPSILON_SECONDS);
+    expect(seekTarget(99.99, 10, 100)).toBe(100 - SEEK_END_EPSILON_SECONDS);
     expect(seekTarget(Number.NaN, 10, 100)).toBe(10);
+    // Without a known duration nothing is capped.
+    expect(seekTarget(95, 10, Number.NaN)).toBe(105);
   });
 });
 

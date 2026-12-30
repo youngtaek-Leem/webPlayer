@@ -122,6 +122,7 @@ export function LibraryScreen() {
   const folderKey = useLibraryStore((state) => state.folderKey);
   const folderName = useLibraryStore((state) => state.folderName);
   const filesAvailable = useLibraryStore((state) => state.filesAvailable);
+  const hydrating = useLibraryStore((state) => state.hydrating);
   const scanning = useLibraryStore((state) => state.scanning);
   const scanProgress = useLibraryStore((state) => state.scanProgress);
   const scanError = useLibraryStore((state) => state.scanError);
@@ -355,20 +356,28 @@ export function LibraryScreen() {
             onOpenRecent={openRecent}
           />
         ) : items.length === 0 ? (
-          <div className="center-state">
-            <div className="empty-icon">
-              <Icon name="folder" size={40} />
+          hydrating ? (
+            <div className="center-state">
+              <Spinner />
+              <p className="center-title">목록을 불러오는 중…</p>
+              <p className="center-desc">이전에 사용하던 폴더 정보를 읽고 있습니다.</p>
             </div>
-            <p className="center-title">폴더에 재생 가능한 파일이 없습니다</p>
-            <p className="center-desc">
-              지원 형식: mp3, m4a, wav, flac, aac, mp4, m4v, mov. 다른 폴더를 선택해 보세요.
-            </p>
-            <div className="empty-actions">
-              <button type="button" className="btn btn-primary" onClick={pickFolder}>
-                폴더 다시 선택
-              </button>
+          ) : (
+            <div className="center-state">
+              <div className="empty-icon">
+                <Icon name="folder" size={40} />
+              </div>
+              <p className="center-title">폴더에 재생 가능한 파일이 없습니다</p>
+              <p className="center-desc">
+                지원 형식: mp3, m4a, wav, flac, aac, mp4, m4v, mov. 다른 폴더를 선택해 보세요.
+              </p>
+              <div className="empty-actions">
+                <button type="button" className="btn btn-primary" onClick={pickFolder}>
+                  폴더 다시 선택
+                </button>
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <>
             {scanning && (
