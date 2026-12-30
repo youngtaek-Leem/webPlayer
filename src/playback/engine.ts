@@ -4,6 +4,7 @@ import { usePlaybackStore } from '../stores/playbackStore';
 import { usePositionsStore } from '../stores/positionsStore';
 import { useEffectsStore } from '../stores/effectsStore';
 import { dbToLinear, EQ_BAND_Q, EQ_FREQUENCIES, headroomToRatio } from '../audio/effectsMath';
+import { enableBackgroundAudio } from './audioSession';
 import {
   clampRate,
   clampTime,
@@ -80,6 +81,9 @@ export class PlaybackEngine {
   ensureInitialized(): void {
     if (this.initialized || typeof document === 'undefined') return;
     this.initialized = true;
+    // Declare a playback audio session before any AudioContext exists so iOS
+    // keeps the Web Audio chain running with the screen locked (R12W).
+    enableBackgroundAudio();
 
     const holder = document.createElement('div');
     holder.id = 'media-holder';
@@ -122,8 +126,15 @@ export class PlaybackEngine {
 
     window.addEventListener('pagehide', () => this.saveCurrentPosition());
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.saveCurrentPosition();
-      else this.updateMediaSessionPosition();
+      if (document.visibilityState === 'hidden') {
+        this.saveCurrentPosition();
+        return;
+      }
+      // iOS can leave the context `interrupted` after a call/Siri or background
+      // trip without resuming it automatically, so retry when visible again.
+      const el = this.activeEl();
+      if (usePlaybackStore.getState().isPlaying || (el && !el.paused)) void this.resumeContext();
+      this.updateMediaSessionPosition();
     });
 
     this.bindMediaSessionHandlers();
@@ -305,9 +316,14 @@ export class PlaybackEngine {
   }
 
   private async resumeContext(): Promise<void> {
-    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const state: string = ctx.state;
+    // Safari also reports the non-standard `interrupted` state after audio
+    // interruptions; both `interrupted` and `suspended` need an explicit resume.
+    if (state === 'running' || state === 'closed') return;
     try {
-      if (this.ctx.state === 'suspended') await this.ctx.resume();
+      await ctx.resume();
     } catch {
       /* resume must happen from a user gesture; play() may still work on Safari */
     }
