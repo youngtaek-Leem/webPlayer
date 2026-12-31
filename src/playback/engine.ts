@@ -75,6 +75,10 @@ export class PlaybackEngine {
   private scrubResume = false;
   private endedForCurrent = false;
   private mediaSessionHandlersBound = false;
+  /** Set when iOS could leave the audio output silent until a suspend→resume cycle. */
+  private needsAudioReconnect = false;
+  private lastContextTime: number | null = null;
+  private contextStallTicks = 0;
 
   // ---------------------------------------------------------------- lifecycle
 
@@ -128,12 +132,19 @@ export class PlaybackEngine {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.saveCurrentPosition();
+        // Another app (YouTube, etc.) can take over the audio session while
+        // this page is backgrounded. If playback was paused, iOS may leave the
+        // context reporting "running" but silent; reconnect on the next play.
+        const active = this.activeEl();
+        if (active?.paused) this.needsAudioReconnect = true;
+        this.resetContextClockWatch();
         return;
       }
-      // iOS can leave the context `interrupted` after a call/Siri or background
-      // trip without resuming it automatically, so retry when visible again.
+      enableBackgroundAudio();
       const el = this.activeEl();
-      if (usePlaybackStore.getState().isPlaying || (el && !el.paused)) void this.resumeContext();
+      if (usePlaybackStore.getState().isPlaying || (el && !el.paused)) {
+        void this.prepareAudioContextForPlayback();
+      }
       this.updateMediaSessionPosition();
     });
 
@@ -216,13 +227,56 @@ export class PlaybackEngine {
         return null;
       }
       try {
-        this.ctx = new Ctor();
+        const ctx = new Ctor();
+        this.ctx = ctx;
+        ctx.addEventListener('statechange', () => this.handleContextStateChange());
       } catch {
         this.graphFailed = true;
         return null;
       }
     }
     return this.ctx;
+  }
+
+  private handleContextStateChange(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const state: string = ctx.state;
+    if (state === 'interrupted') this.needsAudioReconnect = true;
+    this.resetContextClockWatch();
+  }
+
+  private resetContextClockWatch(): void {
+    this.lastContextTime = null;
+    this.contextStallTicks = 0;
+  }
+
+  /**
+   * iOS can keep reporting `running` while the audio output is actually muted
+   * after another app used the audio session, so a frozen context clock is the
+   * only observable sign. Watches only while the page is visible to avoid
+   * misreading background timer throttling as a stall.
+   */
+  private watchContextClock(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const state: string = ctx.state;
+    if (document.visibilityState !== 'visible' || state !== 'running') {
+      this.resetContextClockWatch();
+      return;
+    }
+    const time = ctx.currentTime;
+    if (this.lastContextTime !== null) {
+      if (Math.abs(time - this.lastContextTime) < 1e-6) {
+        this.contextStallTicks += 1;
+        if (this.contextStallTicks >= 2) this.needsAudioReconnect = true;
+      } else {
+        this.contextStallTicks = 0;
+        const el = this.activeEl();
+        if (el && !el.paused) this.needsAudioReconnect = false;
+      }
+    }
+    this.lastContextTime = time;
   }
 
   private ensureAudioChain(): void {
@@ -326,6 +380,39 @@ export class PlaybackEngine {
       await ctx.resume();
     } catch {
       /* resume must happen from a user gesture; play() may still work on Safari */
+    }
+  }
+
+  /**
+   * Gets the AudioContext ready for playback after foreground/background trips
+   * and other apps using the audio session (R12W):
+   * - `suspended` / `interrupted`: resume() only (suspend() can stay pending
+   *   while interrupted).
+   * - `running` after an interruption: iOS may keep the output silent until a
+   *   full suspend() -> resume() cycle reopens the output device.
+   */
+  private async prepareAudioContextForPlayback(): Promise<void> {
+    enableBackgroundAudio();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const state: string = ctx.state;
+    if (state === 'running') {
+      if (!this.needsAudioReconnect) return;
+      try {
+        await ctx.suspend();
+        await ctx.resume();
+        if ((ctx.state as string) === 'running') this.needsAudioReconnect = false;
+        this.resetContextClockWatch();
+      } catch {
+        /* keep the flag so the next play gesture retries */
+      }
+      return;
+    }
+    if (state === 'closed') return;
+    await this.resumeContext();
+    if ((ctx.state as string) === 'running') {
+      this.needsAudioReconnect = false;
+      this.resetContextClockWatch();
     }
   }
 
@@ -461,7 +548,7 @@ export class PlaybackEngine {
         /* ignore */
       }
     }
-    await this.resumeContext();
+    await this.prepareAudioContextForPlayback();
     this.applyRate();
     try {
       await el.play();
@@ -790,6 +877,7 @@ export class PlaybackEngine {
   // -------------------------------------------------------------------- tick
 
   private tick(): void {
+    this.watchContextClock();
     const el = this.activeEl();
     const item = this.current;
     if (!el || !item || !this.loadedId || this.scrubbing || el.paused) return;
