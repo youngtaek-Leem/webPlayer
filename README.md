@@ -2,6 +2,7 @@
 
 iOS 앱 `youngtaek-Leem/iCloudMusic`을 iOS Safari(홈 화면 웹 앱) 우선으로 옮긴 웹 플레이어입니다.
 브라우저 파일/폴더 선택으로 미디어를 불러와 재생하고, 정규화된 요구사항(R1W–R29W)은 [`Requirement.md`](./Requirement.md)에 정리되어 있습니다.
+현재 버전은 **1.0**이며, 앱의 시작 화면 하단과 폴더 메뉴 하단(`내 미디어 · 버전 1.0`)에서 확인할 수 있습니다.
 
 ## 주요 기능
 
@@ -109,6 +110,7 @@ src/
     fileRegistry.ts       현재 세션의 File 객체 레지스트리
   stores/                 Zustand 스토어(effects, library, playback, positions, ui)
   ui/                     LibraryScreen, NowPlaying, MiniPlayer, EqualizerSheet, VideoFullscreen, Sheet, RangeSlider, ...
+  version.ts              빌드 시 주입된 package.json 버전(`__APP_VERSION__`)과 표시 라벨
   styles.css              iOS 스타일 UI, safe-area, 다크 모드
 tests/                    Vitest 단위/UI 테스트 (node + jsdom, fake-indexeddb)
 e2e/                      Playwright E2E + 픽스처 생성 스크립트 호출

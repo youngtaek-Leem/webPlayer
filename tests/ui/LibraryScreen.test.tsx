@@ -118,6 +118,24 @@ describe('LibraryScreen — top bar & empty state (R1/R2/R19)', () => {
     expect(mocks.openFolderPicker).toHaveBeenLastCalledWith('auto', '"Jazz" 폴더를 다시 선택해 주세요.');
   });
 
+  it('shows the app version 1.0 on the start screen and in the folder menu footer', () => {
+    setupLibrary({ recentFolders: [] });
+    const { rerender } = render(<LibraryScreen />);
+    expect(screen.getByText('버전 1.0')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '폴더 메뉴' }));
+    let dialog = screen.getByRole('dialog', { name: '폴더' });
+    expect(within(dialog).getByText('내 미디어 · 버전 1.0')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
+
+    loaded();
+    rerender(<LibraryScreen />);
+    expect(screen.queryByText('버전 1.0')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '폴더 메뉴' }));
+    dialog = screen.getByRole('dialog', { name: '폴더' });
+    expect(within(dialog).getByText('내 미디어 · 버전 1.0')).toBeTruthy();
+  });
+
   it('shows the folder chip, item count, favorites chip and list rows in name order', () => {
     loaded({ favorites: [alpha.id] });
     render(<LibraryScreen />);

@@ -22,6 +22,7 @@ import { useLibraryStore, type RecentFolder } from '../stores/libraryStore';
 import { usePlaybackStore } from '../stores/playbackStore';
 import { useUiStore } from '../stores/uiStore';
 import type { MediaItem } from '../types';
+import { APP_VERSION_LABEL } from '../version';
 import { Icon } from './icons';
 import { MiniPlayer } from './MiniPlayer';
 import { ConfirmDialog, Sheet } from './Sheet';
@@ -113,6 +114,7 @@ function EmptyFolder({ recentFolders, onPickFolder, onPickFiles, onOpenRecent }:
         Safari 공유 메뉴의 ‘홈 화면에 추가’로 앱처럼 열 수 있습니다. 브라우저는 보안상 폴더를 기억하지 못하므로, 다시
         열 때는 같은 폴더를 한 번 더 선택해 주세요.
       </p>
+      <p className="version-label">{APP_VERSION_LABEL}</p>
     </div>
   );
 }
@@ -589,6 +591,7 @@ export function LibraryScreen() {
               )}
             </div>
           </section>
+          <p className="version-label version-footer">내 미디어 · {APP_VERSION_LABEL}</p>
         </Sheet>
       )}
 
